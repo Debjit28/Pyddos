@@ -36,11 +36,6 @@ async def poll_radar(client: httpx.AsyncClient, cfg: Settings):
     last_updated_seen = None
     warned_unconfigured = False
 
-    if cfg.USE_MOCK_DATA:
-        logger.info("Mock mode enabled - Radar polling skipped")
-        while True:
-            await asyncio.sleep(cfg.CLOUDFLARE_TOP_POLL_INTERVAL)
-
     while True:
         try:
             expired = prune_expired()

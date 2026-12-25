@@ -18,10 +18,6 @@ GEO_BATCH_MAX = 15  # ip-api.com free batch limit
 async def fetch_blacklisted_ips(
     client: httpx.AsyncClient | None = None,
 ) -> list[dict]:
-    if settings.USE_MOCK_DATA:
-        logger.info("Mock mode enabled - skipping AbuseIPDB")
-        return _mock_ip_data()
-
     if not settings.ABUSEIPDB_API_KEY:
         logger.warning("No AbuseIPDB API key configured - skipping")
         return []
@@ -162,30 +158,3 @@ async def build_attack_events(
             )
         )
     return events
-
-
-def _mock_ip_data() -> list[dict]:
-    now = datetime.now(timezone.utc).isoformat()
-    return [
-        {
-            "ipAddress": "1.2.3.4",
-            "abuseConfidenceScore": 95,
-            "totalReports": 234,
-            "lastReportedAt": now,
-            "categories": [4, 7],
-        },
-        {
-            "ipAddress": "5.6.7.8",
-            "abuseConfidenceScore": 88,
-            "totalReports": 89,
-            "lastReportedAt": now,
-            "categories": [5, 10],
-        },
-        {
-            "ipAddress": "185.220.101.1",
-            "abuseConfidenceScore": 99,
-            "totalReports": 512,
-            "lastReportedAt": now,
-            "categories": [4, 5, 7],
-        },
-    ]

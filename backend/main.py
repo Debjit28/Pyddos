@@ -57,6 +57,6 @@ async def root():
 async def health():
     return {
         "status": "ok",
-        "mode": "demo" if settings.USE_MOCK_DATA else "live",
+        "mode": "live",
         "radar_configured": bool(settings.CLOUDFLARE_API_TOKEN),
     }

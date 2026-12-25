@@ -28,7 +28,10 @@ def get_all_arcs() -> list[AttackArc]:
 
 
 def get_recent_arcs(limit: int = 50) -> list[AttackArc]:
-    return list(_attack_arcs)[:limit]
+    # Show live Radar corridors first on initial hydration/feed, then IP-reputation arcs.
+    radar = [a for a in _attack_arcs if a.source == "cloudflare_radar"]
+    other = [a for a in _attack_arcs if a.source != "cloudflare_radar"]
+    return (radar + other)[:limit]
 
 
 def prune_expired(now: datetime | None = None) -> list[str]:
@@ -111,7 +114,7 @@ def get_attack_stats() -> AttackStats:
         countries_affected=len(country_counts),
         top_countries=top_countries,
         last_updated=now,
-        mode="demo" if settings.USE_MOCK_DATA else "live",
+        mode="live",
         source="cloudflare_radar+abuseipdb",
         last_radar_update=_last_radar_update,
     )

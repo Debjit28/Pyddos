@@ -26,8 +26,7 @@ class Settings(BaseSettings):
     CLOUDFLARE_TOP_LIMIT: int = Field(default=25, ge=1, le=100)
     ARC_TTL_SECONDS: int = Field(default=600, ge=60)
 
-    # Demo / deployment
-    USE_MOCK_DATA: bool = False
+    # Deployment
     ENABLE_ABUSEIPDB: bool = True
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
 

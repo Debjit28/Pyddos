@@ -24,7 +24,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 "data": {
                     "arcs": [arc.model_dump(mode="json") for arc in get_recent_arcs(200)],
                     "stats": stats.model_dump(mode="json"),
-                    "mode": "demo" if settings.USE_MOCK_DATA else "live",
+                    "mode": "live",
                     "radar": {
                         "last_updated": (
                             get_last_radar_update().isoformat()

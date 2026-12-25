@@ -26,7 +26,7 @@ ThreatPulse is a stateless demo/portfolio dashboard that visualizes **publicly a
 2. **AbuseIPDB (optional secondary, slow):** polls the blacklist of reported abusive IPs (`ATTACK_POLL_INTERVAL`, default 6h), geolocates them in bounded batches, and draws IP-reputation arcs. These are labeled `ABUSEIPDB`, not Cloudflare DDoS events.
 3. **AI-assisted IP classifier (on demand):** enter any IP or select an AbuseIPDB threat → backend fetches real reputation evidence from AbuseIPDB `/api/v2/check` and asks the NVIDIA model (`NVIDIA_MODEL`, default `nvidia/nemotron-3.5-lightning-30b-a3b`) via `/v1/chat/completions` to return `{verdict, risk_score, reason}` in `MALICIOUS / SUSPICIOUS / UNKNOWN`. Results are cached in memory (30 min); on API failure it falls back to rule-based scoring. An IP is never called "safe/good" — absence of reports is `UNKNOWN`. Radar corridors have no IP, so classification is available for IPs only.
 
-**Honest labeling:** the UI shows `RADAR AGGREGATED` / `DEMO MODE`, the Radar window and `lastUpdated` timestamp, and *"share of attacks"* for Radar intensity (not a per-IP maliciousness confidence). Cloudflare Radar does not expose attacker IPs; country-pair arcs are anchored at ISO-2 centroids.
+**Honest labeling:** the UI shows `RADAR AGGREGATED`, the Radar window and `lastUpdated` timestamp, and *"share of attacks"* for Radar intensity (not a per-IP maliciousness confidence). Cloudflare Radar does not expose attacker IPs; country-pair arcs are anchored at ISO-2 centroids. Real data only — no mock or simulated records.
 
 **No user data is stored:** everything lives in bounded in-memory structures, with no database, cookies, sessions, or analytics.
 
@@ -38,7 +38,6 @@ ThreatPulse is a stateless demo/portfolio dashboard that visualizes **publicly a
 - Snapshot-diff WebSocket stream (`arc_update`, `arc_expire`, `new_arc`, `stats_refresh`, `init`).
 - Intensity-based severity coloring, threat selection, country→country HUD and feed.
 - Layer 7 attack activity trend chart (1h / 24h / 7d) and Layer 3 protocol breakdown, cached server-side.
-- Demo mode for developing without API quotas.
 
 ### Severity bands (intensity / confidence 0–100)
 
@@ -101,7 +100,6 @@ npm run dev                 # Vite proxies /api and /ws to 127.0.0.1:8000
 | `ARC_TTL_SECONDS` | Corridor lifetime before expiry (default 600) |
 | `ATTACK_POLL_INTERVAL` | AbuseIPDB poll interval (default 21600) |
 | `TRENDS_POLL_INTERVAL` | Server-side trends cache TTL (default 300) |
-| `USE_MOCK_DATA` | Demo mode (server declares `mode: "demo"` to UI) |
 | `ENABLE_ABUSEIPDB` | Toggle secondary IP source |
 | `CORS_ORIGINS` | Comma-separated browser origins |
 

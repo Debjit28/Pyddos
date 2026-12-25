@@ -54,7 +54,6 @@ pipeline {
             ABUSEIPDB_API_KEY=${ABUSEIPDB_API_KEY}
             NVIDIA_API_KEY=${NVIDIA_API_KEY}
             NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
-            USE_MOCK_DATA=false
             ENABLE_ABUSEIPDB=true
             CLOUDFLARE_TOP_WINDOW=1d
             CLOUDFLARE_TOP_LIMIT=25

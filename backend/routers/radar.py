@@ -17,5 +17,5 @@ async def get_radar_snapshot():
         "last_updated": last_updated.isoformat() if last_updated else None,
         "active_corridors": len(corridors),
         "configured": bool(settings.CLOUDFLARE_API_TOKEN),
-        "enabled": not settings.USE_MOCK_DATA and bool(settings.CLOUDFLARE_API_TOKEN),
+        "enabled": bool(settings.CLOUDFLARE_API_TOKEN),
     }
