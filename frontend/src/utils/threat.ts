@@ -1,3 +1,5 @@
+import type { AttackArc } from "@/types/threat";
+
 export type ThreatLevel = "LOW" | "ELEVATED" | "HIGH" | "CRITICAL";
 
 export const MAX_ARCS = 200;
@@ -55,7 +57,7 @@ export const THREAT_LEVELS: ThreatClassification[] = [
   {
     level: "LOW",
     label: "LOW",
-    color: "#06b6d4", // cyan-500 instead of 400 for better contrast or use existing #22d3ee
+    color: "#06b6d4", // cyan-500
     tailwindText: "text-cyan-400",
     tailwindBg: "bg-cyan-400/10",
     tailwindBorder: "border-cyan-400/30",
@@ -67,5 +69,37 @@ export const THREAT_LEVELS: ThreatClassification[] = [
 ];
 
 export function getThreatLevel(confidence: number): ThreatClassification {
-  return THREAT_LEVELS.find((t) => confidence >= t.minConfidence) || THREAT_LEVELS[THREAT_LEVELS.length - 1];
+  return (
+    THREAT_LEVELS.find((t) => confidence >= t.minConfidence) ||
+    THREAT_LEVELS[THREAT_LEVELS.length - 1]
+  );
+}
+
+/**
+ * Cloudflare Radar values are % share of total attacks (typically 1-10%), so
+ * raw values would all land in the LOW band. Scale radar arcs relative to the
+ * strongest corridor in the current snapshot to get a meaningful color spread.
+ * AbuseIPDB arcs keep their real abuse confidence score (0-100).
+ */
+export function getArcSeverity(arc: AttackArc, arcs: AttackArc[]): ThreatClassification {
+  if (arc.source !== "cloudflare_radar") {
+    return getThreatLevel(arc.confidence);
+  }
+  const maxShare = Math.max(
+    1,
+    ...arcs
+      .filter((a) => a.source === "cloudflare_radar")
+      .map((a) => a.confidence),
+  );
+  const relativeScore = Math.round((arc.confidence / maxShare) * 100);
+  return getThreatLevel(relativeScore);
+}
+
+/** three-globe only parses alpha from rgba(...), not 8-digit #RRGGBBAA. */
+export function rgba(hex: string, alpha: number): string {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }

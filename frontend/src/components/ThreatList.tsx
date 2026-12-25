@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { getThreatLevel } from "@/utils/threat";
+import { getArcSeverity } from "@/utils/threat";
 import type { AttackArc } from "@/types/threat";
 
 interface Props {

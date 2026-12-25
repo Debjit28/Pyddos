@@ -96,6 +96,7 @@ export interface RadarMeta {
   last_updated: string | null;
   window: string;
   source: string;
+  poll_interval?: number;
 }
 
 // ── WebSocket message types ──────────────────────────────────

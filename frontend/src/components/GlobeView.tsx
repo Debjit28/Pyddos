@@ -4,7 +4,7 @@ import { OrbitControls, Stars } from "@react-three/drei";
 import ThreeGlobe from "three-globe";
 import * as THREE from "three";
 import * as topojson from "topojson-client";
-import { getThreatLevel, THREAT_LEVELS } from "@/utils/threat";
+import { getArcSeverity, rgba, THREAT_LEVELS } from "@/utils/threat";
 import type { AttackArc } from "@/types/threat";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -148,40 +148,37 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
     globe
       .arcColor((d: unknown) => {
         const arc = d as AttackArc;
-        const threat = getThreatLevel(arc.confidence);
-        if (selectedId === null) {
-          // No selection — show all at moderate opacity
-          return threat.color + "B3"; // ~70%
-        }
+        const threat = getArcSeverity(arc, arcs);
+        if (selectedId === null) return rgba(threat.color, 0.85);
         return arc.id === selectedId
-          ? threat.color // full opacity
-          : threat.color + "55"; // ~33% — subdued
+          ? rgba(threat.color, 1)
+          : rgba(threat.color, 0.3);
       })
       .arcStroke((d: unknown) => {
         const arc = d as AttackArc;
-        const threat = getThreatLevel(arc.confidence);
-        if (selectedId === null) return threat.arcThickness * 0.8;
+        const threat = getArcSeverity(arc, arcs);
+        if (selectedId === null) return threat.arcThickness * 0.9;
         return arc.id === selectedId
           ? Math.max(threat.arcThickness * 1.8, 2.0)
           : threat.arcThickness * 0.5;
       })
       .ringColor((d: unknown) => {
         const arc = d as AttackArc;
-        const threat = getThreatLevel(arc.confidence);
-        if (selectedId === null) return threat.color + "B3";
+        const threat = getArcSeverity(arc, arcs);
+        if (selectedId === null) return rgba(threat.color, 0.8);
         return arc.id === selectedId
-          ? threat.color
-          : threat.color + "44";
+          ? rgba(threat.color, 1)
+          : rgba(threat.color, 0.25);
       })
       .ringMaxRadius((d: unknown) => {
         const arc = d as AttackArc;
-        const threat = getThreatLevel(arc.confidence);
+        const threat = getArcSeverity(arc, arcs);
         if (selectedId === null) return threat.ringMaxRadius;
         return arc.id === selectedId
           ? threat.ringMaxRadius * 1.5
           : threat.ringMaxRadius * 0.7;
       });
-  }, [selectedAttack]);
+  }, [arcs, selectedAttack]);
 
   // ── Focus globe on selected attack ────────────────────────
   useEffect(() => {
@@ -280,7 +277,7 @@ export function GlobeView({
   radar,
 }: Props) {
   const latestArc = selectedAttack ?? arcs[0] ?? null;
-  const latestThreat = latestArc ? getThreatLevel(latestArc.confidence) : null;
+  const latestThreat = latestArc ? getArcSeverity(latestArc, arcs) : null;
   const hudLabel = selectedAttack ? "SELECTED" : "LATEST";
   const isRadar = latestArc?.source === "cloudflare_radar";
   const badgeText =
@@ -307,9 +304,14 @@ export function GlobeView({
             {badgeText}
           </span>
         </div>
-        {radar?.last_updated && mode !== "demo" && (
+        {mode !== "demo" && (
           <div className="mt-1 font-mono text-[10px] text-slate-500">
-            UPDATED {new Date(radar.last_updated).toLocaleTimeString([], { hour12: false })} UTC · AGGREGATED
+            {radar?.last_updated
+              ? `UPDATED ${new Date(radar.last_updated).toLocaleTimeString([], { hour12: false })} UTC`
+              : "WAITING FOR FIRST SNAPSHOT"}
+            {radar?.poll_interval
+              ? ` · POLLING EVERY ${Math.round(radar.poll_interval / 60)} MIN`
+              : ""}
           </div>
         )}
       </div>
