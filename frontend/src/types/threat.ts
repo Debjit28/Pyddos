@@ -80,6 +80,18 @@ export interface Layer3Summary {
   GRE?: number | string;
 }
 
+export interface IpClassification {
+  ip: string;
+  verdict: "MALICIOUS" | "SUSPICIOUS" | "UNKNOWN";
+  risk_score: number;
+  reason: string;
+  evidence: Record<string, unknown>;
+  engine: "nvidia" | "rules" | "rules-fallback" | string;
+  model: string;
+  evidence_source: string;
+  cached: boolean;
+}
+
 export interface RadarMeta {
   last_updated: string | null;
   window: string;

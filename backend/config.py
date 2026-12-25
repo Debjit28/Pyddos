@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     ABUSEIPDB_CONFIDENCE_THRESHOLD: int = Field(default=80, ge=0, le=100)
     ABUSEIPDB_LIMIT: int = Field(default=100, ge=1, le=10000)
     CLOUDFLARE_API_TOKEN: str = ""
+    NVIDIA_API_KEY: str = ""
+    NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
+    NVIDIA_MODEL: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    CLASSIFY_CACHE_TTL: int = Field(default=1800, ge=60)
     GEO_API_BASE: str = "http://ip-api.com/json"
 
     # Ingestion cadence (seconds)

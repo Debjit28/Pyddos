@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from config import get_settings
-from routers import attacks, radar, trends, websocket
+from routers import attacks, classify, radar, trends, websocket
 from services.scheduler import start_scheduler, stop_scheduler
 
 logging.basicConfig(
@@ -44,6 +44,7 @@ app.add_middleware(
 app.include_router(attacks.router, prefix="/api/attacks", tags=["Attacks"])
 app.include_router(trends.router, prefix="/api/trends", tags=["Trends"])
 app.include_router(radar.router, prefix="/api/radar", tags=["Radar"])
+app.include_router(classify.router, prefix="/api/classify", tags=["Classification"])
 app.include_router(websocket.router, tags=["WebSocket"])
 
 

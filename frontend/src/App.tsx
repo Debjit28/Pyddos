@@ -4,6 +4,7 @@ import { AttackOverview } from "@/components/AttackOverview";
 import { TrendChart } from "@/components/TrendChart";
 import { AttackFeed } from "@/components/AttackFeed";
 import { ThreatList } from "@/components/ThreatList";
+import { IpClassifier } from "@/components/IpClassifier";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { useThreatSelection } from "@/hooks/useThreatSelection";
 import type { AttackArc } from "@/types/threat";
@@ -62,6 +63,11 @@ export default function App() {
         <aside className="w-[380px] flex flex-col gap-4 overflow-hidden shrink-0">
           <div className="bg-slate-950 rounded-xl border border-slate-800 shadow-xl shrink-0">
             <AttackOverview stats={displayStats} />
+            <IpClassifier
+              key={selectedAttack?.id ?? "none"}
+              selectedIp={selectedAttack?.ip ?? ""}
+              selectedIsRadar={selectedAttack?.source === "cloudflare_radar"}
+            />
           </div>
 
           <div className="bg-slate-950 rounded-xl border border-slate-800 shadow-xl h-[35%] shrink-0">

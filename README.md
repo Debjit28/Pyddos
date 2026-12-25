@@ -24,6 +24,7 @@ ThreatPulse is a stateless demo/portfolio dashboard that visualizes **publicly a
 
 1. **Cloudflare Radar (primary, near-real-time):** polls top origin→target country attack pairs (`/radar/attacks/layer{3,7}/top/attacks`) and top origin/target locations every `CLOUDFLARE_TOP_POLL_INTERVAL` seconds. Radar returns **top-N percentages over a time window** (not individual IP events, and no push stream). The backend checks `meta.lastUpdated`, diffs consecutive snapshots, and pushes only changed/new country corridors over WebSocket. Arcs expire after `ARC_TTL_SECONDS`, creating an animated live-corridor effect from aggregated data.
 2. **AbuseIPDB (optional secondary, slow):** polls the blacklist of reported abusive IPs (`ATTACK_POLL_INTERVAL`, default 6h), geolocates them in bounded batches, and draws IP-reputation arcs. These are labeled `ABUSEIPDB`, not Cloudflare DDoS events.
+3. **AI-assisted IP classifier (on demand):** enter any IP or select an AbuseIPDB threat → backend fetches real reputation evidence from AbuseIPDB `/api/v2/check` and asks the NVIDIA model (`NVIDIA_MODEL`, default `nvidia/nemotron-3.5-lightning-30b-a3b`) via `/v1/chat/completions` to return `{verdict, risk_score, reason}` in `MALICIOUS / SUSPICIOUS / UNKNOWN`. Results are cached in memory (30 min); on API failure it falls back to rule-based scoring. An IP is never called "safe/good" — absence of reports is `UNKNOWN`. Radar corridors have no IP, so classification is available for IPs only.
 
 **Honest labeling:** the UI shows `RADAR AGGREGATED` / `DEMO MODE`, the Radar window and `lastUpdated` timestamp, and *"share of attacks"* for Radar intensity (not a per-IP maliciousness confidence). Cloudflare Radar does not expose attacker IPs; country-pair arcs are anchored at ISO-2 centroids.
 
@@ -91,6 +92,8 @@ npm run dev                 # Vite proxies /api and /ws to 127.0.0.1:8000
 | Variable | Purpose |
 |---|---|
 | `CLOUDFLARE_API_TOKEN` | Radar Read token (required for the live Radar stream) |
+| `NVIDIA_API_KEY` | NVIDIA Build API key for on-demand IP classification |
+| `NVIDIA_MODEL` | Chat model ID (default `nvidia/nemotron-3.5-lightning-30b-a3b`) |
 | `ABUSEIPDB_API_KEY` | AbuseIPDB key (optional if `ENABLE_ABUSEIPDB=false`) |
 | `CLOUDFLARE_TOP_POLL_INTERVAL` | Radar snapshot poll interval in seconds (default 120) |
 | `CLOUDFLARE_TOP_WINDOW` | Radar window: `1d` or `7d` (default `1d`) |
@@ -112,6 +115,7 @@ Frontend overrides (optional): `VITE_API_BASE_URL`, `VITE_WS_URL` (see `frontend
 | `GET` | `/api/attacks/arcs?limit=` | Active arcs, newest first |
 | `GET` | `/api/attacks/stats` | Current statistics |
 | `POST` | `/api/attacks/refresh` | Manual AbuseIPDB refresh (30s cooldown) |
+| `POST` | `/api/classify/ip` | AI-assisted classification of a suspicious IP (`{"ip": "..."}`) |
 | `GET` | `/api/trends/http?period=1h\|24h\|7d` | Cached L7 timeseries |
 | `GET` | `/api/trends/layer3` | Cached L3 protocol summary |
 | `GET` | `/api/radar/snapshot` | Radar metadata (`last_updated`, window, corridor count) |

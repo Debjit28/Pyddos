@@ -5,6 +5,7 @@ import type {
   TrendSummary,
   TrendPeriod,
   Layer3Summary,
+  IpClassification,
 } from "@/types/threat";
 import { MAX_ARCS } from "@/utils/threat";
 
@@ -45,4 +46,14 @@ export function fetchHttpTrends(period: TrendPeriod): Promise<TrendSummary> {
  */
 export function fetchLayer3(): Promise<Layer3Summary> {
   return request<Layer3Summary>("/api/trends/layer3");
+}
+
+// ── AI-assisted IP classification ───────────────────────────
+
+export function classifyIp(ip: string): Promise<IpClassification> {
+  return request<IpClassification>("/api/classify/ip", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ip }),
+  });
 }

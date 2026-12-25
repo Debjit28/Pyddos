@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -76,3 +76,15 @@ class RefreshResult(BaseModel):
     fetched: int
     geolocated: int
     new_arcs: int
+
+
+class IpClassification(BaseModel):
+    ip: str
+    verdict: Literal["MALICIOUS", "SUSPICIOUS", "UNKNOWN"]
+    risk_score: int
+    reason: str
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    engine: str = "nvidia"
+    model: str = ""
+    evidence_source: str = "abuseipdb"
+    cached: bool = False
