@@ -1,216 +1,171 @@
-import httpx
 import logging
-
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
+
+import httpx
 
 from config import get_settings
 from models.schemas import AttackEvent, GeoLocation
-
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 ABUSEIPDB_BASE = "https://api.abuseipdb.com/api/v2"
 GEO_BATCH_URL = "http://ip-api.com/batch"
+GEO_BATCH_MAX = 15  # ip-api.com free batch limit
 
 
-async def fetch_blacklisted_ips() -> list[dict]:
+async def fetch_blacklisted_ips(
+    client: httpx.AsyncClient | None = None,
+) -> list[dict]:
     if settings.USE_MOCK_DATA:
         logger.info("Mock mode enabled - skipping AbuseIPDB")
         return _mock_ip_data()
 
     if not settings.ABUSEIPDB_API_KEY:
-        logger.warning("No AbuseIPDB API key - returning mock data")
-        return _mock_ip_data()
+        logger.warning("No AbuseIPDB API key configured - skipping")
+        return []
 
     headers = {
         "Key": settings.ABUSEIPDB_API_KEY,
         "Accept": "application/json",
     }
-
     params = {
         "confidenceMinimum": settings.ABUSEIPDB_CONFIDENCE_THRESHOLD,
         "limit": settings.ABUSEIPDB_LIMIT,
     }
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        try:
-            resp = await client.get(
-                f"{ABUSEIPDB_BASE}/blacklist",
-                headers=headers,
-                params=params,
-            )
-
-            resp.raise_for_status()
-
-            data = resp.json().get("data", [])
-
-            # Temporary diagnostics:
-            # Check exactly what AbuseIPDB returned BEFORE we process it.
-            scores = [
-                item.get("abuseConfidenceScore")
-                for item in data
-            ]
-
-            logger.warning(
-                "RAW AbuseIPDB scores: count=%s min=%s max=%s unique=%s",
-                len(scores),
-                min(scores) if scores else None,
-                max(scores) if scores else None,
-                sorted(set(scores)),
-            )
-
-            logger.warning(
-                "RAW AbuseIPDB sample: %s",
-                data[:3],
-            )
-
-            logger.info(
-                "AbuseIPDB fetch successful: status=%s records=%s",
-                resp.status_code,
-                len(data),
-            )
-
-            return data
-
-        except httpx.HTTPStatusError as e:
-            logger.error(
-                "AbuseIPDB returned %s: %s",
-                e.response.status_code,
-                e.response.text,
-            )
-            return _mock_ip_data()
-
-        except Exception as e:
-            logger.error(f"AbuseIPDB fetch failed: {e}")
-            return _mock_ip_data()
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=15.0)
+    try:
+        resp = await http.get(
+            f"{ABUSEIPDB_BASE}/blacklist",
+            headers=headers,
+            params=params,
+        )
+        resp.raise_for_status()
+        data = resp.json().get("data", [])
+        logger.info("AbuseIPDB fetch successful: records=%s", len(data))
+        return data
+    except httpx.HTTPStatusError as exc:
+        logger.warning(
+            "AbuseIPDB returned %s: %s",
+            exc.response.status_code,
+            exc.response.text[:200],
+        )
+        return []
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("AbuseIPDB fetch failed: %s", exc)
+        return []
+    finally:
+        if own_client:
+            await http.aclose()
 
 
 async def geolocate_batch(
     ips: list[str],
+    client: httpx.AsyncClient | None = None,
 ) -> dict[str, Optional[GeoLocation]]:
-
     results: dict[str, Optional[GeoLocation]] = {}
-
     if not ips:
         return results
 
-    payload = [
-        {
-            "query": ip,
-            "fields": "status,query,lat,lon,city,country,countryCode,isp",
-        }
-        for ip in ips
-    ]
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=15.0)
+    try:
+        for start in range(0, len(ips), GEO_BATCH_MAX):
+            chunk = ips[start : start + GEO_BATCH_MAX]
+            payload = [
+                {
+                    "query": ip,
+                    "fields": "status,query,lat,lon,city,country,countryCode,isp",
+                }
+                for ip in chunk
+            ]
+            try:
+                resp = await http.post(GEO_BATCH_URL, json=payload)
+                resp.raise_for_status()
+                items = resp.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning("Geo batch lookup failed: %s", exc)
+                items = []
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        try:
-            resp = await client.post(
-                GEO_BATCH_URL,
-                json=payload,
-            )
+            by_ip = {}
+            for item in items:
+                if isinstance(item, dict) and item.get("query"):
+                    by_ip[item["query"]] = item
 
-            resp.raise_for_status()
-
-            data = resp.json()
-
-            for item in data:
-                ip = item.get("query")
-
-                if not ip:
-                    continue
-
-                if item.get("status") != "success":
+            for ip in chunk:
+                item = by_ip.get(ip)
+                if not item or item.get("status") != "success":
                     results[ip] = None
                     continue
-
-                results[ip] = GeoLocation(
-                    lat=item["lat"],
-                    lon=item["lon"],
-                    city=item.get("city", "Unknown"),
-                    country=item.get("country", "Unknown"),
-                    country_code=item.get("countryCode", "??"),
-                    isp=item.get("isp"),
-                )
-
-            return results
-
-        except httpx.HTTPStatusError as e:
-            logger.error(
-                "Geo batch API returned %s: %s",
-                e.response.status_code,
-                e.response.text,
-            )
-
-        except Exception as e:
-            logger.warning(f"Geo batch lookup failed: {e}")
-
-        # If batch lookup fails, mark all requested IPs as unresolved.
-        for ip in ips:
-            results[ip] = None
-
+                try:
+                    results[ip] = GeoLocation(
+                        lat=float(item["lat"]),
+                        lon=float(item["lon"]),
+                        city=item.get("city") or "Unknown",
+                        country=item.get("country") or "Unknown",
+                        country_code=item.get("countryCode") or "??",
+                        isp=item.get("isp"),
+                    )
+                except (KeyError, TypeError, ValueError):
+                    results[ip] = None
         return results
+    finally:
+        if own_client:
+            await http.aclose()
 
 
 async def build_attack_events(
     raw_ips: list[dict],
+    client: httpx.AsyncClient | None = None,
 ) -> list[AttackEvent]:
-
     filtered = [
         entry
         for entry in raw_ips
-        if entry.get("abuseConfidenceScore", 0)
-        >= settings.ABUSEIPDB_CONFIDENCE_THRESHOLD
+        if isinstance(entry, dict)
+        and entry.get("ipAddress")
+        and entry.get("abuseConfidenceScore", 0) >= settings.ABUSEIPDB_CONFIDENCE_THRESHOLD
     ]
 
-    ip_list = [
-        entry["ipAddress"]
-        for entry in filtered
-    ]
+    geo_map = await geolocate_batch(
+        [entry["ipAddress"] for entry in filtered],
+        client=client,
+    )
 
-    geo_map = await geolocate_batch(ip_list)
-
-    events = []
-
+    events: list[AttackEvent] = []
     for entry in filtered:
         ip = entry["ipAddress"]
         geo = geo_map.get(ip)
-
         if not geo:
             continue
+        raw_reported = entry.get("lastReportedAt")
+        try:
+            last_reported = (
+                datetime.fromisoformat(raw_reported.replace("Z", "+00:00"))
+                if raw_reported
+                else datetime.now(timezone.utc)
+            )
+        except (AttributeError, ValueError):
+            last_reported = datetime.now(timezone.utc)
 
-        event = AttackEvent(
-            ip=ip,
-            confidence_score=entry.get(
-                "abuseConfidenceScore",
-                0,
-            ),
-            total_reports=entry.get(
-                "totalReports",
-                0,
-            ),
-            last_reported=datetime.fromisoformat(
-                entry.get(
-                    "lastReportedAt",
-                    datetime.utcnow().isoformat(),
-                ).replace("Z", "+00:00")
-            ),
-            geo=geo,
-            categories=entry.get("categories", []),
-            is_ddos=True,
+        events.append(
+            AttackEvent(
+                ip=ip,
+                confidence_score=int(entry.get("abuseConfidenceScore", 0)),
+                total_reports=int(entry.get("totalReports", 0) or 0),
+                last_reported=last_reported,
+                geo=geo,
+                categories=entry.get("categories") or [],
+                is_ddos=True,
+            )
         )
-
-        events.append(event)
-
     return events
 
 
 def _mock_ip_data() -> list[dict]:
-    from datetime import timezone
-
     now = datetime.now(timezone.utc).isoformat()
-
     return [
         {
             "ipAddress": "1.2.3.4",
@@ -227,24 +182,10 @@ def _mock_ip_data() -> list[dict]:
             "categories": [5, 10],
         },
         {
-            "ipAddress": "9.10.11.12",
-            "abuseConfidenceScore": 12,
-            "totalReports": 156,
-            "lastReportedAt": now,
-            "categories": [7],
-        },
-        {
             "ipAddress": "185.220.101.1",
             "abuseConfidenceScore": 99,
             "totalReports": 512,
             "lastReportedAt": now,
             "categories": [4, 5, 7],
-        },
-        {
-            "ipAddress": "45.142.212.1",
-            "abuseConfidenceScore": 85,
-            "totalReports": 67,
-            "lastReportedAt": now,
-            "categories": [10],
         },
     ]

@@ -33,9 +33,11 @@ export function AttackOverview({ stats }: Props) {
     }
 
     loadLayer3();
+    const intervalId = setInterval(loadLayer3, 300000);
 
     return () => {
       mounted = false;
+      clearInterval(intervalId);
     };
   }, []);
 
@@ -93,16 +95,16 @@ export function AttackOverview({ stats }: Props) {
               Loading protocol data...
             </div>
           )}
-          {!l3Loading && l3Error && (
-            <div className="text-xs font-mono text-red-500/80 border border-slate-800 rounded p-2 bg-slate-900/30">
+          {!l3Loading && (l3Error || !l3Data || Object.keys(l3Data).length === 0) && (
+            <div className="text-xs font-mono text-slate-500 border border-slate-800 rounded p-2 bg-slate-900/30">
               Protocol data unavailable
             </div>
           )}
-          {!l3Loading && !l3Error && l3Data && ["UDP", "TCP", "ICMP", "GRE"].map((proto) => {
-            const valString = l3Data[proto as keyof Layer3Summary];
-            if (valString === undefined) return null;
-            const numVal = Number(valString);
-            const displayVal = !isNaN(numVal) ? `${numVal.toFixed(2)}%` : "0.00%";
+          {!l3Loading && !l3Error && l3Data && Object.keys(l3Data).length > 0 && ["UDP", "TCP", "ICMP", "GRE"].map((proto) => {
+            const rawVal = l3Data[proto as keyof Layer3Summary];
+            if (rawVal === undefined) return null;
+            const numVal = parseFloat(String(rawVal));
+            const displayVal = !isNaN(numVal) ? `${numVal.toFixed(2)}%` : "—";
             const widthPercent = !isNaN(numVal) ? Math.min(Math.max(numVal, 0), 100) : 0;
             
             return (

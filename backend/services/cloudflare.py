@@ -1,8 +1,10 @@
+from datetime import datetime
+import logging
+
 import httpx
-from datetime import datetime, timezone, timedelta
+
 from config import get_settings
 from models.schemas import TrafficTrend, TrendSummary
-import logging
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -10,154 +12,150 @@ settings = get_settings()
 CF_RADAR_BASE = "https://api.cloudflare.com/client/v4/radar"
 
 
-async def fetch_traffic_trends(period: str = "1h") -> TrendSummary:
-    if not settings.CLOUDFLARE_API_TOKEN:
-        logger.warning("No Cloudflare token — returning mock trends")
-        return _mock_trends(period)
+def _empty_trends(period: str) -> TrendSummary:
+    return TrendSummary(
+        period=period,
+        trends=[],
+        peak_attack_time=None,
+        total_threats=0,
+        avg_attack_activity=0.0,
+        source="unavailable",
+        stale=True,
+    )
 
-    headers = {
-        "Authorization": f"Bearer {settings.CLOUDFLARE_API_TOKEN}",
-        "Content-Type": "application/json",
-    }
-    now = datetime.now(timezone.utc)
-    period_map = {"1h": 1, "24h": 24, "7d": 168}
-    hours_back = period_map.get(period, 1)
-    date_start = (now - timedelta(hours=hours_back)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    date_end = now.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        try:
-            resp = await client.get(
-                f"{CF_RADAR_BASE}/attacks/layer7/timeseries",
-                headers=headers,
-                params={
-                    "dateStart": date_start,
-                    "dateEnd": date_end,
-                    "aggInterval": "1h" if hours_back <= 24 else "1d",
-                    "format": "json",
-                },
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            logger.warning  ("Cloudflare response :%s",data)
-            return _parse_cf_response(data, period)
-        except httpx.HTTPStatusError as e:
-            logger.error(
-                "Cloudflare returned %s : %s" ,
-                e.response.status_code ,
-                e.response.text,
-            )
-            
-            return  _mock_trends(period)
-        
-        
-        except Exception as e:
-            logger.error(f"Cloudflare fetch failed: {e}")
-            return _mock_trends(period)
-        
-        
-async def fetch_attack_layer3_summary() -> dict:
+async def fetch_traffic_trends(
+    period: str = "1h",
+    client: httpx.AsyncClient | None = None,
+) -> TrendSummary:
+    """Fetch Layer 7 attack timeseries.
+
+    Radar's freshest complete dataset often lags 30-60 minutes behind `now`, so
+    we query a 1d/7d window and slice the tail instead of asking for `1h` (which
+    commonly returns an empty series).
+    """
     if not settings.CLOUDFLARE_API_TOKEN:
-        return _mock_l3_summary()
+        return _empty_trends(period)
 
     headers = {"Authorization": f"Bearer {settings.CLOUDFLARE_API_TOKEN}"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        try:
-            resp = await client.get(
-                f"{CF_RADAR_BASE}/attacks/layer3/summary/PROTOCOL",
-                headers=headers,
-                params={"dateRange": "1d"},
-            )
-            resp.raise_for_status()
-            return resp.json().get("result", {}).get("summary_0", {})
-        
-        except httpx.HTTPStatusError as e:
-            logger.error(
-                "Cloudflare L3 returned %s: %s",
-                e.response.status_code,
-                e.response.text,
-            )
-            return _mock_l3_summary()
+    params = {
+        "dateRange": "7d" if period == "7d" else "1d",
+        "aggInterval": "ONE_DAY" if period == "7d" else "ONE_HOUR",
+        "format": "json",
+    }
 
-        except Exception as e:
-            logger.error(f"L3 summary failed: {e}")
-            return _mock_l3_summary()
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=15.0)
+    try:
+        resp = await http.get(
+            f"{CF_RADAR_BASE}/attacks/layer7/timeseries",
+            headers=headers,
+            params=params,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        if isinstance(exc, httpx.HTTPStatusError):
+            logger.warning(
+                "Cloudflare timeseries returned %s: %s",
+                exc.response.status_code,
+                exc.response.text[:200],
+            )
+        else:
+            logger.warning("Cloudflare timeseries failed: %s", exc)
+        return _empty_trends(period)
+    finally:
+        if own_client:
+            await http.aclose()
+
+    return _parse_cf_response(data, period)
 
 
 def _parse_cf_response(data: dict, period: str) -> TrendSummary:
     try:
-        series = data.get("result", {}).get("serie_0", {})
+        if not data.get("success"):
+            logger.warning("Cloudflare timeseries success=false: %s", data.get("errors"))
+            return _empty_trends(period)
 
+        result = data.get("result", {})
+        series = result.get("serie_0", {})
         timestamps = series.get("timestamps", [])
-        activity_values = series.get("values", [])
+        values = series.get("values", [])
 
-        trends = []
-
-        for i, ts in enumerate(timestamps):
-            activity = (
-                float(activity_values[i])
-                if i < len(activity_values)
-                else 0.0
+        trends = [
+            TrafficTrend(
+                timestamp=datetime.fromisoformat(ts.replace("Z", "+00:00")),
+                attack_activity=float(values[i]) if i < len(values) else 0.0,
             )
+            for i, ts in enumerate(timestamps)
+        ]
 
-            trends.append(
-                TrafficTrend(
-                    timestamp=datetime.fromisoformat(
-                        ts.replace("Z", "+00:00")
-                    ),
-                    requests_total=0,
-                    threats_total=0,
-                    attack_activity=activity,
-                )
-            )
+        # Slice the tail to match the requested period without fabricating points.
+        slice_len = {"1h": 6, "24h": 24, "7d": 7}.get(period, 6)
+        trends = trends[-slice_len:]
 
-        avg_activity = (
-            sum(t.attack_activity for t in trends) / len(trends)
-            if trends
-            else 0
+        if not trends:
+            return _empty_trends(period)
+
+        avg_activity = sum(t.attack_activity for t in trends) / len(trends)
+        peak = max(trends, key=lambda t: t.attack_activity)
+        meta = result.get("meta", {})
+        logger.info(
+            "Cloudflare trends parsed: period=%s points=%s lastUpdated=%s",
+            period,
+            len(trends),
+            meta.get("lastUpdated"),
         )
-
-        peak = max(
-            trends,
-            key=lambda t: t.attack_activity,
-            default=None,
-        )
-
         return TrendSummary(
             period=period,
             trends=trends,
-            peak_attack_time=peak.timestamp if peak else None,
-            total_threats=0,
+            peak_attack_time=peak.timestamp,
             avg_attack_activity=round(avg_activity, 4),
+            source="cloudflare_radar",
+            stale=False,
         )
-
-    except Exception as e:
-        logger.error(f"Failed to parse Cloudflare response: {e}")
-        return _mock_trends(period)
-
-def _mock_trends(period: str) -> TrendSummary:
-    import random
-    now = datetime.now(timezone.utc)
-    trends = []
-    for i in range(12):
-        ts = now - timedelta(minutes=5 * (12 - i))
-        trends.append(TrafficTrend( 
-            timestamp=ts,
-            requests_total=random.randint(50000, 500000),
-            threats_total=random.randint(100, 5000),
-            attack_activity=round(random.uniform(0.0, 1.0), 4),
-        ))
-    avg = sum(t.attack_activity for t in trends) / len(trends)
-    peak = max(trends, key=lambda t: t.attack_activity)
-    return TrendSummary(
-        period=period,
-        trends=trends,
-        peak_attack_time=peak.timestamp,
-        total_threats=sum(t.threats_total for t in trends),
-        avg_attack_activity=round(avg, 4),
-        
-    )
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        logger.warning("Failed to parse Cloudflare response: %s", exc)
+        return _empty_trends(period)
 
 
-def _mock_l3_summary() -> dict:
-    return {"UDP": "58%", "TCP": "26%", "ICMP": "10%", "GRE": "6%"}
+async def fetch_attack_layer3_summary(
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, float]:
+    """Return normalized protocol percentages, or an empty dict if unavailable."""
+    if not settings.CLOUDFLARE_API_TOKEN:
+        return {}
+
+    headers = {"Authorization": f"Bearer {settings.CLOUDFLARE_API_TOKEN}"}
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=15.0)
+    try:
+        resp = await http.get(
+            f"{CF_RADAR_BASE}/attacks/layer3/summary/PROTOCOL",
+            headers=headers,
+            params={"dateRange": "1d"},
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        if isinstance(exc, httpx.HTTPStatusError):
+            logger.warning(
+                "Cloudflare L3 summary returned %s: %s",
+                exc.response.status_code,
+                exc.response.text[:200],
+            )
+        else:
+            logger.warning("Cloudflare L3 summary failed: %s", exc)
+        return {}
+    finally:
+        if own_client:
+            await http.aclose()
+
+    summary = (body.get("result") or {}).get("summary_0") or {}
+    normalized: dict[str, float] = {}
+    for proto, raw in summary.items():
+        try:
+            normalized[str(proto).upper()] = round(float(str(raw).rstrip("%")), 2)
+        except ValueError:
+            continue
+    return normalized

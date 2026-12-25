@@ -1,13 +1,16 @@
 import { Activity, ShieldAlert, Globe2, Server } from "lucide-react";
 import { ConnectionIndicator } from "./ConnectionStatus";
-import type { AttackStats, ConnectionStatus } from "@/types/threat";
+import type { AttackStats, ConnectionStatus, DataMode, RadarMeta } from "@/types/threat";
 
 interface Props {
   stats: AttackStats | null;
   connectionStatus: ConnectionStatus;
+  mode?: DataMode;
+  radar?: RadarMeta | null;
 }
 
-export function Header({ stats, connectionStatus }: Props) {
+export function Header({ stats, connectionStatus, mode = "live", radar }: Props) {
+  const isDemo = mode === "demo";
   return (
     <header className="flex h-14 items-center justify-between border-b border-slate-800 bg-slate-950/80 px-4 backdrop-blur-md sticky top-0 z-50">
       <div className="flex items-center gap-4">
@@ -21,9 +24,20 @@ export function Header({ stats, connectionStatus }: Props) {
         <span className="hidden text-xs font-medium text-slate-400 sm:block tracking-widest">
           DDoS THREAT INTELLIGENCE
         </span>
-        <span className="ml-2 rounded-full border border-slate-500/30 bg-slate-500/10 px-2 py-0.5 text-[10px] font-bold text-slate-400 tracking-wider">
-          SYSTEM ACTIVE
+        <span
+          className={`ml-2 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider ${
+            isDemo
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-400"
+              : "border-cyan-500/30 bg-cyan-500/10 text-cyan-400"
+          }`}
+        >
+          {isDemo ? "DEMO MODE" : "RADAR AGGREGATED"}
         </span>
+        {radar?.last_updated && !isDemo && (
+          <span className="hidden text-[10px] font-mono text-slate-500 lg:block">
+            UPDATED {new Date(radar.last_updated).toLocaleTimeString([], { hour12: false })} UTC
+          </span>
+        )}
       </div>
 
       <div className="flex items-center gap-6">
@@ -31,7 +45,7 @@ export function Header({ stats, connectionStatus }: Props) {
           <div className="flex flex-col items-end">
             <div className="flex items-center gap-1.5 text-xs text-slate-400">
               <Server className="h-3.5 w-3.5" />
-              <span>TRACKED IPs</span>
+              <span>TRACKED SOURCES</span>
             </div>
             <span className="font-mono text-sm font-medium text-slate-200">
               {stats?.total_ips.toLocaleString() ?? "---"}
@@ -41,7 +55,7 @@ export function Header({ stats, connectionStatus }: Props) {
           <div className="flex flex-col items-end">
             <div className="flex items-center gap-1.5 text-xs text-slate-400">
               <ShieldAlert className="h-3.5 w-3.5" />
-              <span>HIGH THREATS</span>
+              <span>HIGH INTENSITY</span>
             </div>
             <span className="font-mono text-sm font-medium text-orange-400">
               {stats?.high_confidence.toLocaleString() ?? "---"}
@@ -60,7 +74,7 @@ export function Header({ stats, connectionStatus }: Props) {
         </div>
 
         <div className="h-6 w-px bg-slate-800 hidden md:block"></div>
-        
+
         <ConnectionIndicator status={connectionStatus} />
       </div>
     </header>

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import type { TrendSummary, TrendPeriod } from "@/types/threat";
 import { fetchHttpTrends } from "@/services/api";
 
-const REFRESH_INTERVAL_MS = 60000;
+const REFRESH_INTERVAL_MS = 300000;
 
 export function useTrends() {
   const [period, setPeriod] = useState<TrendPeriod>("1h");
@@ -13,8 +13,8 @@ export function useTrends() {
   useEffect(() => {
     let mounted = true;
     
-    async function load() {
-      setLoading(true);
+    async function load(initial = false) {
+      if (initial) setLoading(true);
       try {
         const result = await fetchHttpTrends(period);
         if (mounted) {
@@ -27,13 +27,13 @@ export function useTrends() {
           console.error(err);
         }
       } finally {
-        if (mounted) {
+        if (mounted && initial) {
           setLoading(false);
         }
       }
     }
 
-    load();
+    load(true);
     const intervalId = setInterval(load, REFRESH_INTERVAL_MS);
 
     return () => {

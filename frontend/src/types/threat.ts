@@ -8,9 +8,14 @@ export interface AttackArc {
   dst_lat: number;
   dst_lon: number;
   dst_city: string;
+  dst_country?: string;
   confidence: number;
-  ip: string;
+  ip: string; // empty for Cloudflare Radar country-pair arcs
   timestamp: string; // ISO-8601
+  source?: "cloudflare_radar" | "abuseipdb" | string;
+  layer?: "L3" | "L7" | string | null;
+  metric?: "confidence" | "share_percent" | string;
+  expires_at?: string | null;
 }
 
 /** Matches a single entry in AttackStats.top_countries */
@@ -25,7 +30,10 @@ export interface AttackStats {
   high_confidence: number;
   countries_affected: number;
   top_countries: TopCountry[];
-  last_updated: string; // ISO-8601
+  last_updated: string;
+  mode?: "live" | "demo";
+  source?: string;
+  last_radar_update?: string | null;
 }
 
 /** Matches POST /api/attacks/refresh */
@@ -41,6 +49,7 @@ export interface TrafficTrend {
   requests_total: number;
   threats_total: number;
   attack_activity: number;
+  source?: string;
 }
 
 /** Matches GET /api/trends/http?period=<period> */
@@ -50,6 +59,8 @@ export interface TrendSummary {
   peak_attack_time: string | null;
   total_threats: number;
   avg_attack_activity: number;
+  source?: string;
+  stale?: boolean;
 }
 
 /** Valid trend periods */
@@ -58,15 +69,21 @@ export type TrendPeriod = "1h" | "24h" | "7d";
 /** WebSocket connection states */
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
-/** Data mode indicator — driven by VITE_DATA_MODE env var */
+/** Data mode indicator — driven by server init message */
 export type DataMode = "live" | "demo";
 
-/** Layer 3 protocol breakdown */
+/** Layer 3 protocol breakdown (normalized percentages) */
 export interface Layer3Summary {
-  UDP?: string;
-  TCP?: string;
-  ICMP?: string;
-  GRE?: string;
+  UDP?: number | string;
+  TCP?: number | string;
+  ICMP?: number | string;
+  GRE?: number | string;
+}
+
+export interface RadarMeta {
+  last_updated: string | null;
+  window: string;
+  source: string;
 }
 
 // ── WebSocket message types ──────────────────────────────────
@@ -76,12 +93,24 @@ export interface WsInitMessage {
   data: {
     arcs: AttackArc[];
     stats: AttackStats;
+    mode?: DataMode;
+    radar?: RadarMeta;
   };
 }
 
 export interface WsNewArcMessage {
   type: "new_arc";
   data: AttackArc;
+}
+
+export interface WsArcUpdateMessage {
+  type: "arc_update";
+  data: AttackArc;
+}
+
+export interface WsArcExpireMessage {
+  type: "arc_expire";
+  data: { ids: string[] };
 }
 
 export interface WsStatsRefreshMessage {
@@ -96,5 +125,7 @@ export interface WsPongMessage {
 export type WsMessage =
   | WsInitMessage
   | WsNewArcMessage
+  | WsArcUpdateMessage
+  | WsArcExpireMessage
   | WsStatsRefreshMessage
   | WsPongMessage;

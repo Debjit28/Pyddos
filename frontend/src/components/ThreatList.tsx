@@ -49,6 +49,7 @@ export function ThreatList({ arcs, selectedAttack, onSelect }: Props) {
           {arcs.map((arc) => {
             const threat = getThreatLevel(arc.confidence);
             const isSelected = selectedAttack?.id === arc.id;
+            const isRadar = arc.source === "cloudflare_radar";
 
             return (
               <div
@@ -72,11 +73,12 @@ export function ThreatList({ arcs, selectedAttack, onSelect }: Props) {
                 {/* Row 1: IP + severity badge */}
                 <div className="flex items-center justify-between mb-1">
                   <span
-                    className={`font-mono text-xs ${
+                    className={`font-mono text-xs truncate max-w-[160px] ${
                       isSelected ? "text-slate-100" : "text-slate-300"
                     }`}
+                    title={isRadar ? `${arc.src_country} → ${arc.dst_country}` : arc.ip}
                   >
-                    {arc.ip}
+                    {isRadar ? `${arc.src_country} → ${arc.dst_country}` : arc.ip}
                   </span>
                   <span
                     className={`text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded border ${threat.tailwindText} ${threat.tailwindBg} ${threat.tailwindBorder}`}
@@ -88,9 +90,11 @@ export function ThreatList({ arcs, selectedAttack, onSelect }: Props) {
                 {/* Row 2: confidence + location */}
                 <div className="flex items-center justify-between text-[10px]">
                   <span className="text-slate-500 truncate max-w-[120px]">
-                    {arc.src_city
-                      ? `${arc.src_city}, ${arc.src_country}`
-                      : arc.src_country || "Unknown"}
+                    {isRadar
+                      ? `Radar ${arc.layer ?? ""} · ${arc.src_city}`
+                      : arc.src_city
+                        ? `${arc.src_city}, ${arc.src_country}`
+                        : arc.src_country || "Unknown"}
                   </span>
                   <span
                     className={`font-mono font-bold ${threat.tailwindText}`}

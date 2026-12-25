@@ -10,8 +10,13 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 
 // ── Constants ────────────────────────────────────────────────
 
-const COUNTRIES_URL =
-  "https://unpkg.com/world-atlas@2/countries-110m.json";
+const COUNTRIES_URL = "/data/countries-110m.json";
+
+function stableGap(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
+  return (h / 997) * 5;
+}
 
 /** Convert (lat, lon) → camera position at a given distance from globe center. */
 function latLonToCamera(
@@ -60,12 +65,8 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
   // ── Build globe once ──────────────────────────────────────
   useEffect(() => {
     const globe = new ThreeGlobe()
-      .globeImageUrl(
-        "//unpkg.com/three-globe/example/img/earth-night.jpg",
-      )
-      .bumpImageUrl(
-        "//unpkg.com/three-globe/example/img/earth-topology.png",
-      )
+      .globeImageUrl("/img/earth-night.jpg")
+      .bumpImageUrl("/img/earth-topology.png")
       .showAtmosphere(true)
       .atmosphereColor("#0ea5e9")
       .atmosphereAltitude(0.15)
@@ -77,7 +78,7 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
       .arcEndLng((d: unknown) => (d as AttackArc).dst_lon)
       .arcDashLength(0.4)
       .arcDashGap(2)
-      .arcDashInitialGap(() => Math.random() * 5)
+      .arcDashInitialGap((d: unknown) => stableGap((d as AttackArc).id))
       .arcDashAnimateTime(1500)
 
       // ── Source rings ──
@@ -95,9 +96,12 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
     globeMaterial.shininess = 0.8;
 
     // ── Load country polygons ──
-    fetch(COUNTRIES_URL)
+    const controller = new AbortController();
+    let cancelled = false;
+    fetch(COUNTRIES_URL, { signal: controller.signal })
       .then((res) => res.json())
       .then((topoData) => {
+        if (cancelled) return;
         const countries = topojson.feature(
           topoData,
           topoData.objects.countries,
@@ -111,18 +115,30 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
           .polygonStrokeColor(() => "rgba(51, 65, 85, 0.45)")
           .polygonAltitude(0.006);
       })
-      .catch((err) => console.warn("Failed to load countries:", err));
+      .catch((err) => {
+        if (!cancelled) console.warn("Failed to load countries:", err);
+      });
 
     scene.add(globe);
     globeRef.current = globe;
 
     return () => {
+      cancelled = true;
+      controller.abort();
       scene.remove(globe);
+      globeRef.current = null;
       if (interactTimeout.current) clearTimeout(interactTimeout.current);
     };
-  }, [scene, interactTimeout, handleInteract]);
+  }, [scene, interactTimeout]);
 
-  // ── Update arcs data + selection-aware styling ────────────
+  // ── Update arc/rings data only when the dataset changes ───
+  useEffect(() => {
+    const globe = globeRef.current;
+    if (!globe) return;
+    globe.arcsData(arcs).ringsData(arcs);
+  }, [arcs]);
+
+  // ── Selection-aware styling (no geometry rebuild) ─────────
   useEffect(() => {
     const globe = globeRef.current;
     if (!globe) return;
@@ -130,7 +146,6 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
     const selectedId = selectedAttack?.id ?? null;
 
     globe
-      .arcsData(arcs)
       .arcColor((d: unknown) => {
         const arc = d as AttackArc;
         const threat = getThreatLevel(arc.confidence);
@@ -150,7 +165,6 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
           ? Math.max(threat.arcThickness * 1.8, 2.0)
           : threat.arcThickness * 0.5;
       })
-      .ringsData(arcs)
       .ringColor((d: unknown) => {
         const arc = d as AttackArc;
         const threat = getThreatLevel(arc.confidence);
@@ -167,7 +181,7 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
           ? threat.ringMaxRadius * 1.5
           : threat.ringMaxRadius * 0.7;
       });
-  }, [arcs, selectedAttack]);
+  }, [selectedAttack]);
 
   // ── Focus globe on selected attack ────────────────────────
   useEffect(() => {
@@ -185,11 +199,12 @@ function GlobeInstance({ arcs, selectedAttack }: GlobeInstanceProps) {
     focusProgress.current = 0;
 
     // Pause auto-rotate during focus
-    setAutoRotate(false);
+    const raf = requestAnimationFrame(() => setAutoRotate(false));
     if (interactTimeout.current) clearTimeout(interactTimeout.current);
     interactTimeout.current = window.setTimeout(() => {
       setAutoRotate(true);
     }, 5000);
+    return () => cancelAnimationFrame(raf);
   }, [selectedAttack, camera, interactTimeout]);
 
   // ── Animate camera focus ──────────────────────────────────
@@ -251,6 +266,8 @@ interface Props {
   selectedIndex: number | null;
   onSelectPrev: () => void;
   onSelectNext: () => void;
+  mode?: "live" | "demo";
+  radar?: import("@/types/threat").RadarMeta | null;
 }
 
 export function GlobeView({
@@ -259,10 +276,19 @@ export function GlobeView({
   selectedIndex,
   onSelectPrev,
   onSelectNext,
+  mode = "live",
+  radar,
 }: Props) {
   const latestArc = selectedAttack ?? arcs[0] ?? null;
   const latestThreat = latestArc ? getThreatLevel(latestArc.confidence) : null;
-  const hudLabel = selectedAttack ? "SELECTED THREAT" : "LATEST THREAT";
+  const hudLabel = selectedAttack ? "SELECTED" : "LATEST";
+  const isRadar = latestArc?.source === "cloudflare_radar";
+  const badgeText =
+    mode === "demo"
+      ? "DEMO / SIMULATED DATA"
+      : radar?.last_updated
+        ? `RADAR SNAPSHOT · ${radar.window.toUpperCase()}`
+        : "AWAITING RADAR SNAPSHOT";
 
   return (
     <div className="relative h-full w-full bg-[#020617] rounded-xl overflow-hidden border border-slate-800 shadow-2xl">
@@ -270,17 +296,22 @@ export function GlobeView({
         <GlobeInstance arcs={arcs} selectedAttack={selectedAttack} />
       </Canvas>
 
-      {/* Live Telemetry Badge */}
+      {/* Provenance badge */}
       <div className="absolute top-4 left-4 pointer-events-none">
         <div className="flex items-center gap-2">
           <span className="relative flex h-3 w-3">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-3 w-3 bg-cyan-500"></span>
           </span>
           <span className="font-mono text-xs text-slate-300 font-semibold tracking-wider">
-            LIVE TELEMETRY
+            {badgeText}
           </span>
         </div>
+        {radar?.last_updated && mode !== "demo" && (
+          <div className="mt-1 font-mono text-[10px] text-slate-500">
+            UPDATED {new Date(radar.last_updated).toLocaleTimeString([], { hour12: false })} UTC · AGGREGATED
+          </div>
+        )}
       </div>
 
       {/* Threat HUD (selected or latest) */}
@@ -300,7 +331,7 @@ export function GlobeView({
             <div
               className={`font-mono text-sm mb-2 ${latestThreat.tailwindText}`}
             >
-              {latestArc.ip}
+              {isRadar ? `${latestArc.src_country} → ${latestArc.dst_country}` : latestArc.ip}
             </div>
             <div className="flex flex-col gap-1 text-xs">
               <div className="flex justify-between">
@@ -322,9 +353,17 @@ export function GlobeView({
                 </span>
               </div>
               <div className="flex justify-between mt-1 pt-1 border-t border-slate-800">
-                <span className="text-slate-500">CONFIDENCE</span>
+                <span className="text-slate-500">
+                  {isRadar ? "ATTACK SHARE" : "CONFIDENCE"}
+                </span>
                 <span className={`font-bold ${latestThreat.tailwindText}`}>
                   {latestArc.confidence}%
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">SOURCE</span>
+                <span className="text-slate-400 font-mono text-[10px]">
+                  {isRadar ? `RADAR ${latestArc.layer ?? ""}` : "ABUSEIPDB"}
                 </span>
               </div>
             </div>
@@ -407,7 +446,7 @@ export function GlobeView({
       {/* Bottom-left Counter */}
       <div className="absolute bottom-4 left-4 pointer-events-none">
         <span className="text-xs text-slate-500 font-mono tracking-widest bg-slate-950/60 backdrop-blur px-3 py-1.5 rounded-full border border-slate-800/50">
-          {arcs.length} ACTIVE THREATS VISUALIZED
+          {arcs.length} ACTIVE CORRIDORS / THREATS
         </span>
       </div>
     </div>

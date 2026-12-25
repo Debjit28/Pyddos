@@ -1,6 +1,7 @@
-from pydantic import BaseModel #pydantic work is base model basically lets pythonn read json files 
-from typing import Optional #if i dont add this optional i wont able use why i need to use it bcz some ip not have some field saves me pain from unexpected schema
-from datetime import datetime # do i need explain this gives date and time
+from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel, Field
 
 
 class GeoLocation(BaseModel):
@@ -18,7 +19,7 @@ class AttackEvent(BaseModel):
     total_reports: int
     last_reported: datetime
     geo: GeoLocation
-    categories: list[int] = []
+    categories: list[int] = Field(default_factory=list)
     is_ddos: bool = True
 
 
@@ -31,24 +32,33 @@ class AttackArc(BaseModel):
     dst_lat: float
     dst_lon: float
     dst_city: str
+    dst_country: str = ""
     confidence: int
-    ip: str
+    ip: str = ""
     timestamp: datetime
+    # Provenance: "cloudflare_radar" (country pair) or "abuseipdb" (reported IP)
+    source: str = "abuseipdb"
+    layer: Optional[str] = None
+    metric: str = "confidence"  # "confidence" or "share_percent"
+    expires_at: Optional[datetime] = None
 
 
 class TrafficTrend(BaseModel):
     timestamp: datetime
-    requests_total: int
-    threats_total: int
+    requests_total: int = 0
+    threats_total: int = 0
     attack_activity: float
+    source: str = "cloudflare_radar"
 
 
 class TrendSummary(BaseModel):
     period: str
     trends: list[TrafficTrend]
     peak_attack_time: Optional[datetime] = None
-    total_threats: int
-    avg_attack_activity: float
+    total_threats: int = 0
+    avg_attack_activity: float = 0.0
+    source: str = "cloudflare_radar"
+    stale: bool = False
 
 
 class AttackStats(BaseModel):
@@ -57,6 +67,10 @@ class AttackStats(BaseModel):
     countries_affected: int
     top_countries: list[dict]
     last_updated: datetime
+    mode: str = "live"
+    source: str = "cloudflare_radar+abuseipdb"
+    last_radar_update: Optional[datetime] = None
+
 
 class RefreshResult(BaseModel):
     fetched: int

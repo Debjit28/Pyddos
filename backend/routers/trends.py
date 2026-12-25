@@ -1,15 +1,19 @@
-from fastapi import APIRouter, Query
-from services.cloudflare import fetch_traffic_trends, fetch_attack_layer3_summary
+from fastapi import APIRouter, Query, Request
+
 from models.schemas import TrendSummary
+from services.trend_cache import cached_http_trends, cached_layer3_summary
 
 router = APIRouter()
 
 
 @router.get("/http", response_model=TrendSummary)
-async def get_http_trends(period: str = Query(default="1h", pattern="^(1h|24h|7d)$")):
-    return await fetch_traffic_trends(period)
+async def get_http_trends(
+    request: Request,
+    period: str = Query(default="1h", pattern="^(1h|24h|7d)$"),
+):
+    return await cached_http_trends(period, request.app.state.http_client)
 
 
 @router.get("/layer3")
-async def get_layer3_summary():
-    return await fetch_attack_layer3_summary()
+async def get_layer3_summary(request: Request):
+    return await cached_layer3_summary(request.app.state.http_client)
