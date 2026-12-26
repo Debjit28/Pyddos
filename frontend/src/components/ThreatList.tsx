@@ -47,7 +47,7 @@ export function ThreatList({ arcs, selectedAttack, onSelect }: Props) {
 
         <div className="flex flex-col gap-1.5">
           {arcs.map((arc) => {
-            const threat = getThreatLevel(arc.confidence);
+            const threat = getArcSeverity(arc, arcs);
             const isSelected = selectedAttack?.id === arc.id;
             const isRadar = arc.source === "cloudflare_radar";
 

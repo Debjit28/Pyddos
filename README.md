@@ -130,6 +130,48 @@ cd frontend && npm run lint && npm run build
 
 ---
 
+## Deployment (Render)
+
+Two services defined in [`render.yaml`](./render.yaml):
+
+```text
+Cloudflare Radar / AbuseIPDB ──▶ pyddos-backend (Docker Web Service, 1 worker, /health)
+                                        │  REST + WS (/ws)
+                                        ▼
+                                pyddos-frontend (Static Site, Vite build)
+```
+
+**Blueprint (recommended):**
+
+1. Push this repo to GitHub/GitLab.
+2. In Render Dashboard: **New → Blueprint** → connect the repo → **Apply**.
+3. When prompted, set `CLOUDFLARE_API_TOKEN` (required for live Radar data); `ABUSEIPDB_API_KEY` and `NVIDIA_API_KEY` are optional and can be left blank.
+4. Open the `pyddos-frontend` URL. The Blueprint wires the two services automatically:
+   - backend `CORS_ORIGINS` ← frontend's `RENDER_EXTERNAL_HOSTNAME`
+   - frontend `VITE_API_BASE_URL` ← backend's `RENDER_EXTERNAL_HOSTNAME`
+   - WebSocket URL derived as `wss://<backend-host>/ws`
+
+**Manual setup** (Dashboard → New → Web Service / Static Site):
+
+| Setting | Backend | Frontend |
+|---|---|---|
+| Root Directory | `backend` | `frontend` |
+| Runtime | Docker (`Dockerfile`) | Static Site |
+| Build Command | *(from Dockerfile)* | `npm ci && npm run build` |
+| Publish Directory | — | `dist` |
+| Health Check Path | `/health` | — |
+| Env Vars | `CLOUDFLARE_API_TOKEN`, `CORS_ORIGINS=https://<frontend>.onrender.com`, optional `ABUSEIPDB_API_KEY`, `NVIDIA_API_KEY`, `ENABLE_ABUSEIPDB=false` | `NODE_VERSION=22`, `VITE_API_BASE_URL=https://<backend>.onrender.com` |
+
+Notes:
+
+- Create the backend first so you know its URL, then set `VITE_API_BASE_URL` and deploy the frontend. Frontend env vars are baked into the JS bundle at build time, so redeploy the frontend after changing them.
+- `VITE_WS_URL` is optional; when unset it is derived from `VITE_API_BASE_URL` (`https://` → `wss://`, path `/ws`). Same-origin deployments (e.g. nginx) continue to use `window.location.host`.
+- Keep **1 instance / 1 uvicorn worker**: all threat state lives in memory and would be split across instances.
+- The `free` plan sleeps after inactivity and has slow cold starts. For a continuously live WebSocket stream, upgrade the backend to `0.5c-512mb` or higher in Render Dashboard.
+- Secrets declared with `sync: false` are only prompted during Blueprint creation; change them later in the service's **Environment** tab.
+
+---
+
 ## Deployment (Docker + Jenkins CI/CD with GitHub)
 
 Single VM, one uvicorn worker (in-memory state must not be split across workers):

@@ -1,0 +1,41 @@
+# Render Blueprint — https://docs.render.com/blueprint-spec
+# Deploy from Dashboard > New > Blueprint (or `render blueprints create`).
+# The backend runs 1 instance / 1 uvicorn worker: all threat state is in memory.
+services:
+  - type: web
+    name: pyddos-backend
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # Provide these in the Render Dashboard during Blueprint creation (leave optional ones blank).
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: ABUSEIPDB_API_KEY
+        sync: false
+      - key: NVIDIA_API_KEY
+        sync: false
+      # Bare hostname is normalized to https:// by backend/config.py.
+      - key: CORS_ORIGINS
+        fromService:
+          type: web
+          name: pyddos-frontend
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+
+  - type: web
+    name: pyddos-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Bare hostname is normalized to https:// by frontend/src/services/api.ts;
+      # the WebSocket URL (/ws) is derived from it (wss://).
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: pyddos-backend
+          envVarKey: RENDER_EXTERNAL_HOSTNAME

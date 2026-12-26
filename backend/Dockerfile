@@ -14,4 +14,6 @@ RUN uv sync --frozen --no-dev
 COPY . .
 
 EXPOSE 8000
-CMD ["uv", "run", "--no-sync", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
+# Render injects PORT (defaults to 10000); local Docker Compose leaves PORT unset -> 8000.
+# Keep --workers 1: all threat state is in memory and must not be split across workers.
+CMD ["sh", "-c", "exec uv run --no-sync uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-access-log"]

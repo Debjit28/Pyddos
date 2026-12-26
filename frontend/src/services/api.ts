@@ -9,7 +9,13 @@ import type {
 } from "@/types/threat";
 import { MAX_ARCS } from "@/utils/threat";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+// Accepts a full origin (https://api.example.com) or a bare hostname
+// (api.example.com, as provided by Render's RENDER_EXTERNAL_HOSTNAME).
+export const API_BASE = (() => {
+  const base = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  if (!base) return "";
+  return /^https?:\/\//i.test(base) ? base : `https://${base}`;
+})();
 
 // ── Helpers ──────────────────────────────────────────────────
 

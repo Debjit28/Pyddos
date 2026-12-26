@@ -7,10 +7,19 @@ import type {
   RadarMeta,
   WsMessage,
 } from "@/types/threat";
+import { API_BASE } from "@/services/api";
 import { MAX_ARCS } from "@/utils/threat";
 
 function defaultWsUrl(): string {
   if (import.meta.env.VITE_WS_URL) return import.meta.env.VITE_WS_URL;
+  if (API_BASE) {
+    const url = new URL(API_BASE);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.pathname = "/ws";
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  }
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/ws`;
 }

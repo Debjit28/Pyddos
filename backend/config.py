@@ -32,7 +32,16 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> list[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        """Accept full origins or bare hostnames (e.g. Render's RENDER_EXTERNAL_HOSTNAME)."""
+        origins = []
+        for origin in self.CORS_ORIGINS.split(","):
+            origin = origin.strip().rstrip("/")
+            if not origin:
+                continue
+            if "://" not in origin:
+                origin = f"https://{origin}"
+            origins.append(origin)
+        return origins
 
 
 @lru_cache
